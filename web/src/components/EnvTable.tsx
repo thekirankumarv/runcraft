@@ -105,7 +105,11 @@ export default function EnvTable({ id }: { id: string }) {
               )}
             </>
           ) : (
-            <span className="font-sans">Stored in runcraft.json. Set an env file in Settings to use a .env file.</span>
+            <span className="font-sans">
+              {st?.missingEnv?.length
+                ? 'Variables from .env.example are saved to .env, others to runcraft.json.'
+                : 'Stored in runcraft.json. Set an env file in Settings to use a .env file.'}
+            </span>
           )}
         </span>
         <IconButton icon={revealAll ? EyeOff : Eye} label={revealAll ? 'Hide secrets' : 'Reveal all'} onClick={() => setRevealAll(!revealAll)} />
@@ -172,7 +176,7 @@ export default function EnvTable({ id }: { id: string }) {
                   <input
                     value={masked ? '•'.repeat(Math.min(24, r.value.length || 8)) : r.value}
                     readOnly={masked}
-                    onFocus={() => masked && setReveal((s) => new Set(s).add(i))}
+                    onFocus={() => SECRET.test(r.key) && setReveal((s) => new Set(s).add(i))}
                     onChange={(e) => edit(i, { value: e.target.value })}
                     spellCheck={false}
                     className={cx(

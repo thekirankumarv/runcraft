@@ -1,6 +1,7 @@
 import { Activity, AlertTriangle, ArrowUpRight, Cpu, HardDrive, Play, RotateCw, Server, Square } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { stripAnsi } from '../lib/ansi'
+import { baseUrl } from '../lib/host'
 import { countErrors, isFrame } from '../lib/logs'
 import { isLive, select, serviceAction, useStore } from '../lib/store'
 import { Button, cx, formatBytes, IconButton, ServiceIcon, STATUS, StatusPill } from './ui'
@@ -131,7 +132,7 @@ export default function OverviewView({ problemCount }: { problemCount: number })
                   )}
                   {st?.port && live && (
                     <a
-                      href={`http://localhost:${st.port}`}
+                      href={baseUrl(st.host, st.port)}
                       target="_blank"
                       rel="noreferrer"
                       className="inline-flex items-center font-mono text-[11px] text-muted hover:text-violet-300"

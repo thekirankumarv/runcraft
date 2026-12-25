@@ -2,6 +2,7 @@ import { ArrowUpRight, Plug, RefreshCw, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '../lib/api'
+import { baseUrl } from '../lib/host'
 import { fail, select, svcName, useStore } from '../lib/store'
 import type { PortInfo } from '../lib/types'
 import { Button, Empty, IconButton } from './ui'
@@ -63,14 +64,16 @@ export default function PortsView() {
                 {shown?.map((p) => (
                   <tr key={`${p.pid}-${p.port}`} className="group border-t border-line hover:bg-raised/60">
                     <td className="px-4 py-2 font-mono font-semibold">
-                      <a href={`http://localhost:${p.port}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-violet-300">
+                      <a href={baseUrl(p.address, p.port)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-violet-300">
                         {p.port}
                         <ArrowUpRight size={12} className="opacity-0 group-hover:opacity-100" />
                       </a>
                     </td>
                     <td className="px-4 py-2">{p.command}</td>
                     <td className="px-4 py-2 font-mono text-xs text-faint">{p.pid}</td>
-                    <td className="px-4 py-2 font-mono text-xs text-faint">{p.address}</td>
+                    <td className="px-4 py-2 font-mono text-xs text-faint" title={p.addresses.join(', ')}>
+                      {p.address}
+                    </td>
                     <td className="px-4 py-2">
                       {p.owner && (
                         <button

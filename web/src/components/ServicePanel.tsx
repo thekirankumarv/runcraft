@@ -2,6 +2,7 @@ import { ArrowUpRight, BookmarkPlus, Code2, Play, RotateCw, Square, SquareTermin
 import { toast } from 'sonner'
 import { api } from '../lib/api'
 import { useEffect, useState } from 'react'
+import { baseUrl, urlHost } from '../lib/host'
 import { countErrors } from '../lib/logs'
 import { editorUrl, fail, isLive, openTerminal, removeService, select, serviceAction, updateService, useStore, type Tab } from '../lib/store'
 import type { ServiceConfig } from '../lib/types'
@@ -141,9 +142,9 @@ export default function ServicePanel({ id }: { id: string }) {
             <RotateCw size={11} /> Restart
           </Button>
           {st?.port && (
-            <a href={`http://localhost:${st.port}`} target="_blank" rel="noreferrer">
+            <a href={baseUrl(st.host, st.port)} target="_blank" rel="noreferrer">
               <Button size="sm" variant="ghost" disabled={!live}>
-                localhost:{st.port} <ArrowUpRight size={12} />
+                {urlHost(st.host)}:{st.port} <ArrowUpRight size={12} />
               </Button>
             </a>
           )}

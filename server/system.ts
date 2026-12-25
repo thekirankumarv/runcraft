@@ -71,35 +71,56 @@ async function windowsSamples(): Promise<Sample[]> {
   return out
 }
 
-export async function usageSampler(): Promise<(pid: number) => Usage> {
-  const samples = isWindows ? await windowsSamples() : parsePs(await capture('ps', ['-A', '-o', 'pid=,ppid=,pcpu=,rss=']))
-  const table = new Map(samples.map((s) => [s.pid, s]))
+function treeWalker(samples: Pick<Sample, 'pid' | 'ppid'>[]) {
   const children = new Map<number, number[]>()
   for (const s of samples) if (s.ppid !== s.pid) children.set(s.ppid, [...(children.get(s.ppid) ?? []), s.pid])
-  return (root) => {
-    const total = { cpu: 0, mem: 0 }
+  return (root: number) => {
     const seen = new Set<number>()
     const queue = [root]
     while (queue.length) {
       const pid = queue.pop()!
       if (seen.has(pid)) continue
       seen.add(pid)
-      const p = table.get(pid)
-      if (p) {
-        total.cpu += p.cpu
-        total.mem += p.mem
-      }
       queue.push(...(children.get(pid) ?? []))
+    }
+    return seen
+  }
+}
+
+export async function usageSampler(): Promise<(pid: number) => Usage> {
+  const samples = isWindows ? await windowsSamples() : parsePs(await capture('ps', ['-A', '-o', 'pid=,ppid=,pcpu=,rss=']))
+  const table = new Map(samples.map((s) => [s.pid, s]))
+  const tree = treeWalker(samples)
+  return (root) => {
+    const total = { cpu: 0, mem: 0 }
+    for (const pid of tree(root)) {
+      const p = table.get(pid)
+      if (!p) continue
+      total.cpu += p.cpu
+      total.mem += p.mem
     }
     return total
   }
 }
 
-export interface PortInfo {
+const WIN_TREE = 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }'
+
+export async function processTree(root: number): Promise<Set<number>> {
+  const stdout = await (isWindows
+    ? capture('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WIN_TREE])
+    : capture('ps', ['-A', '-o', 'pid=,ppid=']))
+  return treeWalker(parsePs(stdout))(root)
+}
+
+interface Listener {
   port: number
   pid: number
   command: string
   address: string
+}
+
+export interface PortInfo extends Listener {
+  addresses: string[]
 }
 
 function splitHostPort(value: string) {
@@ -107,8 +128,8 @@ function splitHostPort(value: string) {
   return { address: value.slice(0, i), port: Number(value.slice(i + 1)) }
 }
 
-export function parseLsof(stdout: string): PortInfo[] {
-  const out: PortInfo[] = []
+export function parseLsof(stdout: string): Listener[] {
+  const out: Listener[] = []
   let pid = 0
   let command = ''
   for (const line of stdout.split('\n')) {
@@ -120,8 +141,8 @@ export function parseLsof(stdout: string): PortInfo[] {
   return out
 }
 
-export function parseSs(stdout: string): PortInfo[] {
-  const out: PortInfo[] = []
+export function parseSs(stdout: string): Listener[] {
+  const out: Listener[] = []
   for (const line of stdout.split('\n')) {
     const cols = line.trim().split(/\s+/)
     if (cols.length < 4) continue
@@ -132,13 +153,13 @@ export function parseSs(stdout: string): PortInfo[] {
   return out.filter((p) => p.port)
 }
 
-export function parseNetstat(stdout: string, tasklist: string): PortInfo[] {
+export function parseNetstat(stdout: string, tasklist: string): Listener[] {
   const names = new Map<number, string>()
   for (const line of tasklist.split(/\r?\n/)) {
     const m = /^"([^"]*)","(\d+)"/.exec(line)
     if (m) names.set(Number(m[2]), m[1])
   }
-  const out: PortInfo[] = []
+  const out: Listener[] = []
   for (const line of stdout.split(/\r?\n/)) {
     const cols = line.trim().split(/\s+/)
     if (cols[0] !== 'TCP' || cols.length < 5 || !/^(0\.0\.0\.0|\[::\]):0$/.test(cols[2])) continue
@@ -161,16 +182,62 @@ async function windowsPorts() {
   return parseNetstat(netstat, tasks)
 }
 
-export async function listeningPorts(): Promise<PortInfo[]> {
-  const all = await (isWindows ? windowsPorts() : unixPorts()).catch(() => [])
+export function groupPorts(listeners: Listener[]): PortInfo[] {
   const out: PortInfo[] = []
-  for (const p of all) if (!out.some((o) => o.port === p.port && o.pid === p.pid)) out.push(p)
+  for (const p of listeners) {
+    const seen = out.find((o) => o.port === p.port && o.pid === p.pid)
+    if (!seen) out.push({ ...p, addresses: [p.address] })
+    else if (!seen.addresses.includes(p.address)) seen.addresses.push(p.address)
+  }
   return out.sort((a, b) => a.port - b.port)
 }
 
-export function portOpen(port: number): Promise<boolean> {
+export async function listeningPorts(): Promise<PortInfo[]> {
+  return groupPorts(await (isWindows ? windowsPorts() : unixPorts()).catch(() => []))
+}
+
+function normalizeAddress(address: string) {
+  const plain = address
+    .replace(/%.*$/, '')
+    .replace(/^\[|\]$/g, '')
+    .replace(/^::ffff:(?=\d+\.)/i, '')
+    .toLowerCase()
+  return plain === '0.0.0.0' || plain === '::' ? '*' : plain
+}
+
+const listensAt = (p: PortInfo, address: string) => p.addresses.some((a) => normalizeAddress(a) === address)
+
+// Listeners only on addresses such as 127.0.0.2, which localhost does not reach.
+const onlyOtherLoopback = (p: PortInfo) => p.addresses.map(normalizeAddress).every((a) => /^127\./.test(a) && a !== '127.0.0.1')
+
+// Listeners that serve host:port. An exact address takes precedence over a wildcard, as it does in the OS.
+export function listenersOn(ports: PortInfo[], port: number, host?: string): PortInfo[] {
+  const samePort = ports.filter((p) => p.port === port)
+  if (!host) return samePort.filter((p) => !onlyOtherLoopback(p))
+  const exact = samePort.filter((p) => listensAt(p, normalizeAddress(host)))
+  return exact.length ? exact : samePort.filter((p) => listensAt(p, '*'))
+}
+
+// Finds the service configured for a listener whose pid is not a service's own.
+export function matchService<T extends { port?: number; host?: string }>(listener: PortInfo, services: T[]): T | undefined {
+  const samePort = services.filter((s) => s.port === listener.port)
+  return (
+    samePort.findLast((s) => s.host && listensAt(listener, normalizeAddress(s.host))) ??
+    (onlyOtherLoopback(listener) ? undefined : samePort.findLast((s) => !s.host))
+  )
+}
+
+export function bindError(port: number, host: string): Promise<string | undefined> {
   return new Promise((resolve) => {
-    const socket = net.connect({ port, host: 'localhost' })
+    const server = net.createServer()
+    server.once('error', (e: NodeJS.ErrnoException) => resolve(e.code))
+    server.listen({ port, host, exclusive: true }, () => server.close(() => resolve(undefined)))
+  })
+}
+
+export function portOpen(port: number, host = 'localhost'): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = net.connect({ port, host })
     const done = (ok: boolean) => {
       socket.destroy()
       resolve(ok)

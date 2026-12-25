@@ -91,7 +91,7 @@ export async function run(cmd: string, args: string[]): Promise<number> {
       for (const s of state.services) {
         const name = state.config.services.find((c: { id: string }) => c.id === s.id)?.name ?? s.id
         const status = tty ? `${COLORS[s.status as Status]}${s.status}\x1b[0m` : s.status
-        console.log(`${name.padEnd(20)} ${status.padEnd(tty ? 20 : 11)} ${s.port ? `:${s.port}` : ''}`)
+        console.log(`${name.padEnd(20)} ${status.padEnd(tty ? 20 : 11)} ${s.port ? `${s.host?.includes(':') ? `[${s.host}]` : (s.host ?? '')}:${s.port}` : ''}`)
       }
     } else if (cmd === 'start') {
       await api('POST', `/api/p/${pid}/start`, { ids: ids.length ? ids : undefined })

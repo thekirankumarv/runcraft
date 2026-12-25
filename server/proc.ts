@@ -1,10 +1,11 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
+import net from 'node:net'
 import path from 'node:path'
 import type { Readable } from 'node:stream'
 import { missingEnvKeys } from './env.ts'
-import { killTree, listeningPorts, portOpen, type Usage } from './system.ts'
+import { bindError, killTree, listenersOn, listeningPorts, portOpen, processTree, type Usage } from './system.ts'
 import type { Level, LogLine, ServiceConfig, Status, TrafficEntry } from './types.ts'
 
 const MAX_LINES = 5000
@@ -33,7 +34,7 @@ export function levelOf(text: string): Level {
   return 'info'
 }
 
-const URL_PORT = /(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d{2,5})\b/
+const URL_PORT = /(?:localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[::1?\]):(\d{2,5})\b/
 const WORD_PORT = /\b(?:listening|running|started|ready|serving)\b.*?\bport\s*:?\s*(\d{2,5})\b/i
 
 export function portFrom(text: string): number | undefined {
@@ -67,6 +68,7 @@ export class ServiceProcess extends EventEmitter {
   private launching = false
   private stopping = false
   private restarts = 0
+  private confirmedAddress?: string
   private healthTimer?: NodeJS.Timeout
   private restartTimer?: NodeJS.Timeout
   private watchTimer?: NodeJS.Timeout
@@ -101,6 +103,7 @@ export class ServiceProcess extends EventEmitter {
       status: this.status,
       pid: this.child?.pid,
       port: this.port,
+      host: this.cfg.host || undefined,
       startedAt: this.child ? this.startedAt : undefined,
       exitCode: this.exitCode,
       crashes: this.crashes,
@@ -120,17 +123,24 @@ export class ServiceProcess extends EventEmitter {
       this.conflict = undefined
       this.exitCode = undefined
       this.detectedPort = undefined
+      this.confirmedAddress = undefined
       this.needsRestart = false
       this.stopping = false
       this.setStatus('starting')
 
       const cwd = this.cwd
       if (!fs.existsSync(cwd)) return this.fail(`Directory not found: ${cwd}`)
-      const port = this.cfg.port
-      if (port && (await portOpen(port))) {
-        const owner = (await listeningPorts()).find((p) => p.port === port)
+      const { port, host } = this.cfg
+      if (host && !net.isIP(host)) return this.fail(`Host must be an IP address such as 127.0.0.2, got "${host}"`)
+      const bindCode = host ? await bindError(port ?? 0, host) : undefined
+      if (bindCode === 'EADDRNOTAVAIL') {
+        const hint = process.platform === 'darwin' ? `. Add it with: sudo ifconfig lo0 alias ${host}` : ''
+        return this.fail(`Address ${host} is not set up on this machine${hint}`)
+      }
+      if (port && (host ? bindCode === 'EADDRINUSE' : await portOpen(port))) {
+        const [owner] = listenersOn(await listeningPorts(), port, host)
         this.conflict = { port, pid: owner?.pid, command: owner?.command }
-        return this.fail(`Port ${port} is already in use${owner ? ` by ${owner.command} (pid ${owner.pid})` : ''}`)
+        return this.fail(`Port ${port} is already in use${host ? ` on ${host}` : ''}${owner ? ` by ${owner.command} (pid ${owner.pid})` : ''}`)
       }
 
       let env: Record<string, string>
@@ -150,7 +160,7 @@ export class ServiceProcess extends EventEmitter {
         detached: process.platform !== 'win32',
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
-        env: this.hookEnv({ ...process.env, FORCE_COLOR: '1', ...(port ? { PORT: String(port) } : {}), ...env }),
+        env: this.hookEnv({ ...process.env, FORCE_COLOR: '1', ...(port ? { PORT: String(port) } : {}), ...(host ? { HOST: host } : {}), ...env }),
       })
       this.child = child
       this.startedAt = Date.now()
@@ -288,7 +298,25 @@ export class ServiceProcess extends EventEmitter {
         () => false,
       )
     }
-    return this.port ? portOpen(this.port) : null
+    if (!this.port) return null
+    return this.cfg.host ? this.listeningOn(this.cfg.host, this.port) : portOpen(this.port)
+  }
+
+  // Another process's wildcard listener also accepts connections to this host, so check who is listening.
+  private async listeningOn(host: string, port: number) {
+    const child = this.child!
+    const address = `${host}:${port}`
+    if (!(await portOpen(port, host))) {
+      this.confirmedAddress = undefined
+      return false
+    }
+    if (this.confirmedAddress === address) return true
+    const [ports, tree] = await Promise.all([listeningPorts(), processTree(child.pid!)])
+    // Runcraft itself listens on a port, so an empty list means no tool is available to read it.
+    if (!ports.length) return true
+    const own = listenersOn(ports, port, host).some((p) => tree.has(p.pid))
+    if (own && this.child === child) this.confirmedAddress = address
+    return own
   }
 
   private async healthLoop() {

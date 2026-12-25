@@ -11,6 +11,7 @@ export interface ServiceState {
   status: Status
   pid?: number
   port?: number
+  host?: string
   startedAt?: number
   exitCode?: number | null
   crashes: number
@@ -46,6 +47,7 @@ export interface PortInfo {
   pid: number
   command: string
   address: string
+  addresses: string[]
   owner?: { project: string; service: string }
 }
 

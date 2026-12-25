@@ -1,3 +1,4 @@
+import { baseUrl } from '../lib/host'
 import type { ServiceConfig } from '../lib/types'
 import { tildify } from '../lib/store'
 import { COLORS, colorFor, cx, Field, ICONS, Input, inputClass, Segmented, Toggle } from './ui'
@@ -6,7 +7,14 @@ type HealthMode = 'auto' | 'tcp' | 'http' | 'none'
 
 export function cleanService(s: ServiceConfig): ServiceConfig {
   const watch = s.watch?.filter(Boolean)
-  return { ...s, name: s.name.trim() || s.id, command: s.command.trim(), cwd: s.cwd.trim() || '.', watch: watch?.length ? watch : undefined }
+  return {
+    ...s,
+    name: s.name.trim() || s.id,
+    command: s.command.trim(),
+    cwd: s.cwd.trim() || '.',
+    host: s.host?.trim() || undefined,
+    watch: watch?.length ? watch : undefined,
+  }
 }
 
 export default function ServiceForm({
@@ -28,7 +36,7 @@ export default function ServiceForm({
         m === 'auto'
           ? undefined
           : m === 'http'
-            ? { type: 'http', url: value.port ? `http://localhost:${value.port}/` : 'http://localhost:3000/' }
+            ? { type: 'http', url: `${baseUrl(value.host?.trim(), value.port || 3000)}/` }
             : m === 'tcp'
               ? { type: 'tcp' }
               : { type: 'none' },
@@ -78,9 +86,18 @@ export default function ServiceForm({
         <Input className="font-mono text-[12px]" value={value.command} onChange={(e) => set({ command: e.target.value })} placeholder="pnpm dev:api" />
       </Field>
 
+      <Field label="Working directory" hint={root ? `Relative to ${tildify(root)}` : undefined}>
+        <Input className="font-mono text-[12px]" value={value.cwd} onChange={(e) => set({ cwd: e.target.value })} placeholder="." />
+      </Field>
+
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Working directory" hint={root ? `Relative to ${tildify(root)}` : undefined}>
-          <Input className="font-mono text-[12px]" value={value.cwd} onChange={(e) => set({ cwd: e.target.value })} placeholder="." />
+        <Field label="Host" hint="Optional loopback IP, to run copies on the same port.">
+          <Input
+            className="font-mono text-[12px]"
+            value={value.host ?? ''}
+            onChange={(e) => set({ host: e.target.value || undefined })}
+            placeholder="127.0.0.2"
+          />
         </Field>
         <Field label="Port" hint="Used for health checks and conflict detection.">
           <Input

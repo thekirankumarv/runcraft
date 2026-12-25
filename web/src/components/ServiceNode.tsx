@@ -1,6 +1,7 @@
 import { Handle, Position, type NodeProps } from '@xyflow/react'
 import { ArrowUpRight, Play, RotateCw, Square, TriangleAlert } from 'lucide-react'
 import { memo, type ReactNode } from 'react'
+import { baseUrl } from '../lib/host'
 import { countErrors } from '../lib/logs'
 import { isLive, killPortAndStart, select, serviceAction, useStore } from '../lib/store'
 import { cx, formatBytes, ServiceIcon, Sparkline, STATUS, StatusPill } from './ui'
@@ -102,7 +103,7 @@ function ServiceNode({ id, selected }: NodeProps) {
       <div className="flex h-10 items-center gap-2 border-t border-line px-3.5 text-[11px] text-faint">
         {st?.port ? (
           <a
-            href={`http://localhost:${st.port}`}
+            href={baseUrl(st.host, st.port)}
             target="_blank"
             rel="noreferrer"
             onClick={(e) => e.stopPropagation()}

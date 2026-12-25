@@ -2,6 +2,7 @@ import { ArrowUpRight, Copy, Radio, Search, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '../lib/api'
+import { baseUrl, urlHost } from '../lib/host'
 import { fail, useStore } from '../lib/store'
 import type { TrafficEntry } from '../lib/types'
 import { cx, IconButton, Segmented } from './ui'
@@ -32,8 +33,8 @@ const methodTone: Record<string, string> = {
 
 const SKIP_HEADERS = new Set(['host', 'connection', 'content-length', 'accept-encoding'])
 
-function curl(e: TrafficEntry, port?: number) {
-  const parts = [`curl -X ${e.method} 'http://${e.host ?? `localhost:${port}`}${e.url}'`]
+function curl(e: TrafficEntry, port?: number, host?: string) {
+  const parts = [`curl -X ${e.method} 'http://${e.host ?? `${urlHost(host)}:${port}`}${e.url}'`]
   for (const [k, v] of Object.entries(e.reqHeaders)) if (!SKIP_HEADERS.has(k)) parts.push(`-H '${k}: ${String(v).replace(/'/g, "'\\''")}'`)
   if (e.req.body) parts.push(`--data '${e.req.body.replace(/'/g, "'\\''")}'`)
   return parts.join(' \\\n  ')
@@ -65,7 +66,7 @@ function Body({ part, type }: { part: TrafficEntry['req']; type: string }) {
   )
 }
 
-function Detail({ e, port, onClose }: { e: TrafficEntry; port?: number; onClose: () => void }) {
+function Detail({ e, port, host, onClose }: { e: TrafficEntry; port?: number; host?: string; onClose: () => void }) {
   const [side, setSide] = useState<'response' | 'request'>('response')
   const headers = side === 'request' ? e.reqHeaders : e.resHeaders
   const part = side === 'request' ? e.req : e.res
@@ -78,7 +79,7 @@ function Detail({ e, port, onClose }: { e: TrafficEntry; port?: number; onClose:
         id: '',
         name: '',
         method: e.method,
-        url: `http://localhost:${port ?? e.host?.split(':')[1] ?? 3000}${e.url}`,
+        url: `${baseUrl(host, port ?? e.host?.split(':')[1] ?? 3000)}${e.url}`,
         headers: Object.fromEntries(keep.map(([k, v]) => [k, String(v)])),
         body: e.req.body ?? '',
       },
@@ -112,7 +113,7 @@ function Detail({ e, port, onClose }: { e: TrafficEntry; port?: number; onClose:
           <ArrowUpRight size={12} /> Replay in HTTP
         </button>
         <button
-          onClick={() => navigator.clipboard.writeText(curl(e, port)).then(() => toast.success('Copied as cURL'), fail)}
+          onClick={() => navigator.clipboard.writeText(curl(e, port, host)).then(() => toast.success('Copied as cURL'), fail)}
           className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line px-2.5 text-[12px] text-muted transition-colors hover:bg-hover hover:text-fg"
         >
           <Copy size={12} /> cURL
@@ -135,6 +136,7 @@ function Detail({ e, port, onClose }: { e: TrafficEntry; port?: number; onClose:
 export default function TrafficView({ id }: { id: string }) {
   const pid = useStore((s) => s.pid)
   const port = useStore((s) => s.services[id]?.port)
+  const host = useStore((s) => s.services[id]?.host)
   const entries = useStore((s) => s.traffic[id])
   const [query, setQuery] = useState('')
   const [hideAssets, setHideAssets] = useState(true)
@@ -224,7 +226,7 @@ export default function TrafficView({ id }: { id: string }) {
         )}
       </div>
 
-      {current && <Detail e={current} port={port} onClose={() => setSelected(undefined)} />}
+      {current && <Detail e={current} port={port} host={host} onClose={() => setSelected(undefined)} />}
     </div>
   )
 }

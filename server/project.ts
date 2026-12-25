@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { readEnvFile } from './env.ts'
+import { exampleKeys, readEnvFile, writeEnvFile } from './env.ts'
 import { ServiceProcess } from './proc.ts'
 import { projectId } from './store.ts'
 import type { LocalConfig, ProjectConfig, ServiceConfig } from './types.ts'
@@ -46,7 +46,7 @@ export function validate(input: unknown): ProjectConfig {
   return { ...cfg, name: cfg.name || 'Untitled' }
 }
 
-const runtimeKey = (s: ServiceConfig) => JSON.stringify([s.command, s.cwd, s.pre, s.env, s.envFile, s.port, s.watch])
+const runtimeKey = (s: ServiceConfig) => JSON.stringify([s.command, s.cwd, s.pre, s.env, s.envFile, s.port, s.host, s.watch])
 
 function readJSON<T>(file: string, fallback: T): T {
   let text: string
@@ -184,6 +184,29 @@ export class Project {
     return { ...(base ? readEnvFile(base) : {}), ...(target && target !== base ? readEnvFile(target) : {}), ...s.env }
   }
 
+  // Without an env file, variables listed in .env.example go to .env and the rest stay in runcraft.json.
+  saveEnv(s: ServiceConfig, vars: Record<string, string>) {
+    const file = this.envTargetPath(s)
+    if (file) {
+      writeEnvFile(file, vars)
+      return this.envChanged(file)
+    }
+    const expected = new Set(exampleKeys(path.resolve(this.root, s.cwd || '.')))
+    const isAdded = ([k]: [string, string]) => expected.has(k) && !(k in (s.env ?? {}))
+    const entries = Object.entries(vars)
+    const added = entries.filter(isAdded)
+    let patch: Partial<ServiceConfig> = { env: vars }
+    if (added.length) {
+      const envFile = '.env'
+      const target = this.envTargetPath({ ...s, envFile })!
+      const current = readEnvFile(target)
+      writeEnvFile(target, { ...current, ...Object.fromEntries(added.filter(([k, v]) => v || !(k in current))) })
+      const rest = entries.filter((e) => !isAdded(e))
+      patch = { envFile, env: rest.length ? Object.fromEntries(rest) : undefined }
+    }
+    this.save({ ...this.config, services: this.config.services.map((c) => (c.id === s.id ? { ...c, ...patch } : c)) })
+  }
+
   // Flag running services that read this env file so the UI can prompt a restart.
   envChanged(file: string) {
     for (const p of this.procs.values())
@@ -221,10 +244,11 @@ export class Project {
         const changed = runtimeKey(proc.cfg) !== runtimeKey(s)
         const keys = Object.keys(overrides)
         const overridesChanged = keys.join() !== proc.overrides.join()
+        const hostChanged = proc.cfg.host !== s.host
         proc.cfg = s
         proc.overrides = keys
         if (changed) proc.markRestart()
-        if (overridesChanged) proc.emitStatus()
+        if (overridesChanged || hostChanged) proc.emitStatus()
         continue
       }
       const p = new ServiceProcess(s, this.root, () => this.envFor(p.cfg))

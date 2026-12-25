@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0
+
+- Run several copies of a project on the same ports: set `host` on a service to give it its own loopback IP, such as `127.0.0.2`
+- Conflict checks, TCP health checks, port ownership, links and `runcraft status` use the service's `host` when it is set, and the service receives it as `HOST`
+- Fix secret values in Variables being cut off after the first typed character
+- Fix missing variables being saved to `runcraft.json` when a service has no env file: they now go to `.env` in the service's folder, which becomes its env file
+- Fix variables stored in `runcraft.json` being lost after the next change on the canvas or in Settings
+- Detect ports in logged URLs with any `127.x.x.x` address
+
 ## 0.2.0
 
 - Terminal view with tabs: open shells in the project folder without leaving Runcraft (adds `@lydell/node-pty`)

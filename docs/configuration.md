@@ -60,6 +60,7 @@ Runcraft keeps its settings in plain JSON files. Everything can be edited in the
 | `envFile`     | string       | Env file, relative to `cwd`. Edits in the Variables tab are written here.                                                                        |
 | `env`         | object       | Extra variables. They override values from `envFile`.                                                                                            |
 | `port`        | number       | Sets the `PORT` variable, and is used for health checks, the port link and conflict detection.                                                   |
+| `host`        | string       | Loopback IP to listen on, such as `127.0.0.2`. Sets the `HOST` variable. See [below](#several-copies-on-the-same-port).                          |
 | `dependsOn`   | string array | Ids of services that must be healthy before this one starts.                                                                                     |
 | `health`      | object       | `{ "type": "tcp" }` (default when a port is known), `{ "type": "tcp", "port": 5432 }`, `{ "type": "http", "url": "…" }` or `{ "type": "none" }`. |
 | `autoRestart` | boolean      | Restart after a crash, with backoff up to 30 seconds.                                                                                            |
@@ -69,7 +70,24 @@ Runcraft keeps its settings in plain JSON files. Everything can be edited in the
 | `requests`    | array        | Saved HTTP requests. Managed from the HTTP tab.                                                                                                  |
 | `position`    | `{ x, y }`   | Position on the canvas. Managed by dragging.                                                                                                     |
 
-Every service gets `FORCE_COLOR=1` so tools keep their colored output, and `PORT` when `port` is set.
+Every service gets `FORCE_COLOR=1` so tools keep their colored output, `PORT` when `port` is set and `HOST` when `host` is set. Values from `envFile` and `env` override them.
+
+Without an `envFile`, the Variables tab saves to `env` in `runcraft.json`. Variables listed in `.env.example` are the exception: they are saved to `.env` in the service's folder, and `envFile` is set to it.
+
+## Several copies on the same port
+
+Set `host` to give each copy of a project its own loopback IP, so they can all use the same ports:
+
+```json
+{ "id": "client", "command": "pnpm dev --host 127.0.0.2", "port": 3000, "host": "127.0.0.2" }
+```
+
+`host` can also go in `runcraft.local.json`, so each checkout has its own address without changing the shared config.
+
+- The service must listen on that address. Runcraft sets `HOST`, but many tools only read a flag such as `--host`.
+- `host` must be an IP address. Linux and Windows accept any `127.x.x.x` address. On macOS, add each one first with `sudo ifconfig lo0 alias 127.0.0.2`. It lasts until the next restart of your Mac.
+- Another app on the same port of a different address is not a conflict. An app listening on all addresses (`*:3000`) is only a conflict if your system refuses to share the port with it. macOS allows it.
+- The TCP health check only passes when the service's own process is listening. For a port published by Docker, which listens from a separate process, use an HTTP health check or `none`.
 
 ## Environment profiles
 

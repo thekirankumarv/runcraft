@@ -19,6 +19,7 @@ export interface ServiceConfig {
   env?: Record<string, string>
   dependsOn?: string[]
   port?: number
+  host?: string
   health?: Health
   autoRestart?: boolean
   watch?: string[]

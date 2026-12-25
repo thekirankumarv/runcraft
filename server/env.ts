@@ -42,10 +42,13 @@ export function readEnvFile(file: string): Record<string, string> {
 
 const EXAMPLES = ['.env.example', '.env.sample', '.env.template', '.env.dist']
 
-export function missingEnvKeys(dir: string, env: Record<string, string>): string[] {
+export function exampleKeys(dir: string): string[] {
   const example = EXAMPLES.map((f) => path.join(dir, f)).find((f) => fs.existsSync(f))
-  if (!example) return []
-  return Object.keys(readEnvFile(example)).filter((k) => !(k in env) && !(k in process.env))
+  return example ? Object.keys(readEnvFile(example)) : []
+}
+
+export function missingEnvKeys(dir: string, env: Record<string, string>): string[] {
+  return exampleKeys(dir).filter((k) => !(k in env) && !(k in process.env))
 }
 
 // Rewrites only lines whose value changed so comments, order and blank lines survive.

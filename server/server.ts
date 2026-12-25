@@ -5,12 +5,12 @@ import os from 'node:os'
 import path from 'node:path'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { detect, packageManager } from './detect.ts'
-import { readEnvFile, writeEnvFile } from './env.ts'
+import { readEnvFile } from './env.ts'
 import { gitBranches, gitCommit, gitDiff, gitPull, gitPush, gitStage, gitStatus, gitSwitch, within, writeRepoFile } from './git.ts'
 import { trafficSink } from './proc.ts'
 import { ConfigError, Project } from './project.ts'
 import { HOME, listProjects, listTemplates, loadToken, projectId, saveProjects, saveTemplates, VERSION } from './store.ts'
-import { killTree, listeningPorts, openBrowser, usageSampler } from './system.ts'
+import { killTree, listeningPorts, matchService, openBrowser, usageSampler } from './system.ts'
 
 const pty = await import('@lydell/node-pty').catch(() => null)
 
@@ -267,20 +267,12 @@ route('GET', '/api/p/:pid/s/:sid/env', ({ params }) => {
   }
 })
 
-route('PUT', '/api/p/:pid/s/:sid/env', ({ params, body, client }) => {
+route('PUT', '/api/p/:pid/s/:sid/env', ({ params, body }) => {
   const p = project(params.pid)
   const s = service(p, params.sid)
-  const vars = body.vars as Record<string, string>
-  const file = p.envTargetPath(s.cfg)
   const profile = p.local.envProfile
-  if (file && profile && p.config.lockedEnvs?.includes(profile))
-    throw new HttpError(403, `The ${profile} profile is locked. Unlock it in Settings to edit its values.`)
-  if (file) {
-    writeEnvFile(file, vars)
-    p.envChanged(file)
-  } else {
-    p.save({ ...p.config, services: p.config.services.map((c) => (c.id === s.cfg.id ? { ...c, env: vars } : c)) }, client)
-  }
+  if (profile && p.config.lockedEnvs?.includes(profile)) throw new HttpError(403, `The ${profile} profile is locked. Unlock it in Settings to edit its values.`)
+  p.saveEnv(s.cfg, body.vars)
   return { ok: true }
 })
 
@@ -321,14 +313,15 @@ route('PUT', '/api/p/:pid/git/file', async ({ params, body }) => {
 route('GET', '/api/ports', async () => {
   const ports = await listeningPorts()
   const owners = new Map<number, { project: string; service: string }>()
-  const byPort = new Map<number, { project: string; service: string }>()
+  const running: { port?: number; host?: string; owner: { project: string; service: string } }[] = []
   for (const p of open.values())
     for (const [id, s] of p.procs) {
       if (!s.child?.pid) continue
-      owners.set(s.child.pid, { project: p.id, service: id })
-      if (s.port) byPort.set(s.port, { project: p.id, service: id })
+      const owner = { project: p.id, service: id }
+      owners.set(s.child.pid, owner)
+      running.push({ port: s.port, host: s.cfg.host, owner })
     }
-  return ports.map((port) => ({ ...port, owner: owners.get(port.pid) ?? byPort.get(port.port) }))
+  return ports.map((port) => ({ ...port, owner: owners.get(port.pid) ?? matchService(port, running)?.owner }))
 })
 
 route('POST', '/api/ports/kill', ({ body }) => {

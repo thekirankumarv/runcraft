@@ -1,6 +1,7 @@
 import { Bookmark, Plus, Send, Trash2, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
+import { baseUrl } from '../lib/host'
 import { fail, updateService, useStore } from '../lib/store'
 import type { SavedRequest } from '../lib/types'
 import { Button, cx, IconButton, inputClass } from './ui'
@@ -26,8 +27,9 @@ const pretty = (body: string) => {
 
 export default function HttpClient({ id }: { id: string }) {
   const port = useStore((s) => s.services[id]?.port)
+  const host = useStore((s) => s.services[id]?.host)
   const saved = useStore((s) => s.config?.services.find((x) => x.id === id)?.requests) ?? []
-  const [req, setReq] = useState<SavedRequest>({ id: '', name: '', method: 'GET', url: `http://localhost:${port ?? 3000}/`, body: '' })
+  const [req, setReq] = useState<SavedRequest>({ id: '', name: '', method: 'GET', url: `${baseUrl(host, port ?? 3000)}/`, body: '' })
   const [headers, setHeaders] = useState<[string, string][]>([['content-type', 'application/json']])
   const [res, setRes] = useState<Response | null>(null)
   const [loading, setLoading] = useState(false)
@@ -35,7 +37,7 @@ export default function HttpClient({ id }: { id: string }) {
 
   useEffect(() => {
     setRes(null)
-    setReq((r) => ({ ...r, url: `http://localhost:${port ?? 3000}/` }))
+    setReq((r) => ({ ...r, url: `${baseUrl(host, port ?? 3000)}/` }))
   }, [id])
 
   const draft = useStore((s) => s.httpDraft)
